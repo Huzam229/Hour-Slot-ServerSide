@@ -54,6 +54,8 @@ class BookingServiceGuardsTest {
     @Mock private com.duemet.identity.repository.CustomerAddressRepository customerAddressRepository;
     @Mock private com.duemet.booking.repository.BookingVisitRepository bookingVisitRepository;
     @Mock private com.duemet.booking.services.BookingPolicyService bookingPolicyService;
+    @Mock private com.duemet.billing.BookingPaymentService bookingPayments;
+    @Mock private com.duemet.catalog.services.CatalogLocaleService catalogLocale;
 
     @InjectMocks private BookingService bookingService;
 
@@ -66,7 +68,7 @@ class BookingServiceGuardsTest {
         User customer = User.builder().id(1L).build();
         Business business = Business.builder().id(2L).status(BusinessStatus.APPROVED).publishStatus("PUBLISHED").build();
         branch = Branch.builder().id(3L).business(business).build();
-        service = Service.builder().id(4L).durationMinutes(60).build();
+        service = Service.builder().id(4L).business(business).active(true).durationMinutes(60).build();
         staff = Staff.builder().id(5L).branch(branch).active(true).build();
 
         when(userRepository.findById(1L)).thenReturn(Optional.of(customer));
@@ -75,6 +77,14 @@ class BookingServiceGuardsTest {
         when(businessRepository.findById(2L)).thenReturn(Optional.of(business));
         when(serviceRepository.findById(4L)).thenReturn(Optional.of(service));
         when(staffRepository.findById(5L)).thenReturn(Optional.of(staff));
+    }
+
+    @Test
+    void serviceFromAnotherBusinessIsRejected() {
+        Business other = Business.builder().id(99L).build();
+        service.setBusiness(other);
+        assertThrows(RuntimeException.class, () -> bookingService.createBooking(
+                1L, 3L, 4L, null, java.time.LocalDateTime.now().plusDays(2), null, null, "VENUE", null));
     }
 
     @Test
@@ -102,15 +112,15 @@ class BookingServiceGuardsTest {
 
     @Test
     void staffLockIsTakenBeforeSlotValidation() {
-        when(scheduleService.resolveDayHours(any(), any(), anyInt())).thenReturn(Optional.empty());
+        when(scheduleService.resolveDayHours(any(), any(), any(java.time.LocalDate.class))).thenReturn(Optional.empty());
         LocalDateTime future = LocalDateTime.now().plusDays(1);
 
         assertThrows(RuntimeException.class,
-                () -> bookingService.createBooking(1L, 3L, 4L, 5L, future, null, null, "ONLINE"));
+                () -> bookingService.createBooking(1L, 3L, 4L, 5L, future, null, null, "VENUE"));
 
         InOrder order = inOrder(bookingRepository, scheduleService);
         order.verify(bookingRepository).lockSlotScope("booking:staff:5");
-        order.verify(scheduleService).resolveDayHours(any(), any(), anyInt());
+        order.verify(scheduleService).resolveDayHours(any(), any(), any(java.time.LocalDate.class));
     }
 
     @Test

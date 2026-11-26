@@ -386,7 +386,7 @@ public class BusinessController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("current", current);
         body.put("plans", plans);
-        body.put("billingNote", "Stripe Billing checkout ships next. Your org stays on the current plan until then.");
+        body.put("billingNote", "Prices are per month in PKR. Pay Duemet directly by bank or wallet; your plan switches on when we confirm the payment.");
         return ResponseEntity.ok(body);
     }
 
@@ -1079,6 +1079,10 @@ public class BusinessController {
         if ("INDIVIDUAL".equalsIgnoreCase(business.getListingMode())) {
             return ResponseEntity.badRequest().body(new MessageResponse(
                     "Use the provider workspace to publish an individual listing."));
+        }
+        if (user.getEmailVerifiedAt() == null) {
+            return ResponseEntity.status(403).body(new MessageResponse(
+                    "Verify your email address before publishing your listing."));
         }
         try {
             return ResponseEntity.ok(providerListingService.publish(business));
@@ -1798,8 +1802,12 @@ public class BusinessController {
 
     @GetMapping("/customers")
     @PreAuthorize("hasAnyRole('BUSINESS_OWNER', 'BUSINESS_STAFF')")
-    public ResponseEntity<?> getCustomers() {
-        List<User> users = userRepository.findAll();
+    public ResponseEntity<?> getCustomers(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        User caller = userRepository.findById(userDetails.getId()).orElseThrow();
+        Business business = tenancyService.findBusinessForUser(caller)
+                .orElseThrow(() -> new RuntimeException("Business profile not found."));
+        // Only customers who have booked with THIS business; never the platform-wide user list.
+        List<User> users = userRepository.findCustomersOfBusiness(business.getId());
         rbacService.attachAppRoles(users);
         List<User> customers = users.stream()
                 .filter(u -> u.getRole() == UserRole.CUSTOMER)

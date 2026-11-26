@@ -85,6 +85,52 @@ class BookingPolicyServiceTest {
     }
 
     @Test
+    void paidBookingCancelledLateOwesRefundMinusFee() {
+        var direct = mock(com.duemet.billing.BookingPaymentService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "bookingPayments", direct);
+        Booking b = booking(LocalDateTime.now().plusHours(5));
+        b.setPaymentMethod("TRANSFER");
+        b.setPaymentStatus("PAID");
+        service.cancelByCustomer(b, customer, null);
+        verify(direct).markRefundDue(1L, new BigDecimal("1000.00"));
+    }
+
+    @Test
+    void providerCancellingPaidBookingOwesFullRefund() {
+        var direct = mock(com.duemet.billing.BookingPaymentService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "bookingPayments", direct);
+        Booking b = booking(LocalDateTime.now().plusDays(2));
+        b.setPaymentMethod("VENUE");
+        b.setPaymentStatus("PAID");
+        service.cancelByProvider(b, customer, "sick");
+        verify(direct).markRefundDue(1L, BigDecimal.ZERO);
+    }
+
+    @Test
+    void oldCardPaymentIsRefundedThroughTheCardProvider() {
+        var payments = mock(com.duemet.payment.services.PaymentService.class);
+        var direct = mock(com.duemet.billing.BookingPaymentService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentService", payments);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "bookingPayments", direct);
+        Booking b = booking(LocalDateTime.now().plusDays(2));
+        b.setPaymentMethod("ONLINE");
+        b.setPaymentStatus("PAID");
+        service.cancelByProvider(b, customer, null);
+        verify(payments).refundCancelledBooking(1L, BigDecimal.ZERO);
+        verify(direct, never()).markRefundDue(any(), any());
+    }
+
+    @Test
+    void unpaidBookingCancellationTriggersNoRefund() {
+        var payments = mock(com.duemet.payment.services.PaymentService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentService", payments);
+        Booking b = booking(LocalDateTime.now().plusDays(2));
+        b.setPaymentStatus("UNPAID");
+        service.cancelByCustomer(b, customer, null);
+        verifyNoInteractions(payments);
+    }
+
+    @Test
     void completedBookingCannotBeCancelled() {
         Booking b = booking(LocalDateTime.now().plusDays(1));
         b.setStatus(BookingStatus.COMPLETED);
